@@ -343,6 +343,18 @@ def run_setup(
             "until the A6400A adjust-command IDs are verified."
         )
         return 2
+    if spec is not None and not check_only and not spec.debugger_payload_qualified:
+        # Refuse before the service-mode switch: on such a body the digest pin matches (it is
+        # the body's own capture), so the compatibility verdict is reached only after the
+        # camera has already been put through service mode for nothing.  Read-only work stays
+        # available through --check-only and the Mod Manager diagnostics bundle.
+        print(
+            f"[RESULT] {spec.model_name} is registered for Sony's own camera settings (PMCA "
+            "tweaks) only.  No debugger payload build is qualified for it, so this deploy "
+            "path is refused: no Senser service-mode session was started and nothing was "
+            "written to the camera.  Use --check-only for the read-only capture."
+        )
+        return 2
     if spec is not None and not check_only and spec.debugger_payload_qualified:
         print('[2/4] Ensuring prebuilt debugger binaries...')
         ensure_payload_binaries(spec, root=root)

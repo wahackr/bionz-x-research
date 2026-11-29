@@ -308,6 +308,59 @@ class TestSetupUsbDebugger(unittest.TestCase):
         self.assertIn("[ERROR] Senser service-mode session did not complete", out)
         self.assertNotIn("Deployed and verified!", out)
 
+    def test_run_setup_refuses_an_unqualified_body_before_service_mode(self):
+        """E0758: a registered-but-unqualified body never reaches the camera on this path.
+
+        The ILCE-7M3 pins its own captured driver pair, so the digest check would pass and the
+        session would already have switched the camera into service mode before the payload
+        gate said no.  The refusal has to happen before ``senserShellCommand``.
+        """
+        import io
+        import types
+        from contextlib import redirect_stdout
+        from tools import setup_usb_debugger
+
+        senser_calls = []
+        fake_usb_mod = types.SimpleNamespace(
+            senserShellCommand=lambda **kw: senser_calls.append(kw)
+        )
+        fake_pmca = types.SimpleNamespace(commands=types.SimpleNamespace(usb=fake_usb_mod))
+        buf = io.StringIO()
+        with (
+            mock.patch.object(setup_usb_debugger, "ensure_pmca_on_path", return_value=Path(".")),
+            mock.patch.object(
+                setup_usb_debugger,
+                "detect_msc_camera",
+                return_value={
+                    "model_name": "ILCE-7M3",
+                    "model_code": "0032829540",
+                    "firmware_version": "4.03",
+                },
+            ),
+            mock.patch.object(
+                setup_usb_debugger,
+                "ensure_payload_binaries",
+                side_effect=AssertionError("payload binaries must not be fetched for ILCE-7M3"),
+            ),
+            mock.patch.dict(
+                "sys.modules",
+                {
+                    "pmca": fake_pmca,
+                    "pmca.commands": fake_pmca.commands,
+                    "pmca.commands.usb": fake_usb_mod,
+                },
+            ),
+            redirect_stdout(buf),
+        ):
+            rc = setup_usb_debugger.run_setup(skip_post_boot_test=True)
+        out = buf.getvalue()
+        self.assertEqual(rc, 2)
+        self.assertEqual(senser_calls, [])
+        self.assertIn("PMCA tweaks) only", out)
+        self.assertIn("no Senser service-mode session was started", out)
+        self.assertNotIn("[2/4]", out)
+        self.assertNotIn("[3/4]", out)
+
 
 if __name__ == "__main__":
     unittest.main()
