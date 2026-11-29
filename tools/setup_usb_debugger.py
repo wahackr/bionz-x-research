@@ -72,6 +72,13 @@ ONBOARDING_PROC_FILES = (
     # guess about which process it describes.
     '/proc/149/comm',
     '/proc/149/maps',
+    # E0757: on the live ILCE-7M3 every path above answered Senser FileControl
+    # READ with an empty payload (status 'read', 0 bytes) while regular files
+    # read in full.  /proc/uptime is the discriminator: the kernel reports it
+    # with a non-zero length, so a non-empty reply means the emptiness is
+    # per-file and procfs stays reachable, and another empty reply means
+    # FileControl simply will not serve procfs at all.
+    '/proc/uptime',
 )
 
 

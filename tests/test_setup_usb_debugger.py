@@ -247,6 +247,41 @@ class TestSetupUsbDebugger(unittest.TestCase):
             self.assertEqual(kread["lines"], 2)
             self.assertEqual(kread["zero_address_lines"], 2)
 
+    def test_onboarding_bundle_keeps_an_empty_read_empty(self):
+        """E0757: the ILCE-7M3 answered every procfs probe with an empty payload.
+
+        Two things must survive that result.  An empty success stays an empty
+        success in the report (``status: read``, 0 bytes) with no invented
+        content, and ``/proc/uptime`` — a pseudo-file the kernel reports with a
+        non-zero length — is captured so it can separate "Senser will not serve
+        procfs" from "Senser will not serve what stat() calls zero bytes".
+        """
+        self.assertIn("/proc/uptime", ONBOARDING_PROC_FILES)
+        cam = _FakeSenserCam(
+            {
+                "/lib/libc.so.6": b"FAKE_LIBC",
+                "/proc/uptime": b"12345.67 89.10\n",
+                "/proc/kallsyms": b"",
+            }
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            zip_path = build_onboarding_bundle(
+                cam, self._bundle_identity(), MINIMAL_ELF32_ARM, MINIMAL_ELF32_ARM, b"", False,
+                root=Path(tmp),
+            )
+            self.assertEqual(cam.writes, [], "Onboarding must never write to the camera")
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                report = json.loads(zf.read("compatibility_report.json").decode("utf-8"))
+                self.assertEqual(zf.read("proc/uptime.txt"), b"12345.67 89.10\n")
+                self.assertEqual(zf.read("proc/kallsyms.txt"), b"")
+            uptime = report["proc_reads"]["/proc/uptime"]
+            self.assertEqual(uptime["status"], "read")
+            self.assertEqual(uptime["bytes"], len(b"12345.67 89.10\n"))
+            empty = report["proc_reads"]["/proc/kallsyms"]
+            self.assertEqual(empty["status"], "read")
+            self.assertEqual(empty["bytes"], 0)
+            self.assertEqual(empty.get("lines", 0), 0)
+
     def test_run_setup_fails_cleanly_when_senser_times_out(self):
         import io
         import types
