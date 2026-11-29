@@ -2,6 +2,7 @@
 from contextlib import nullcontext
 import json
 from pathlib import Path
+import struct
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -15,6 +16,7 @@ from src.a6400.targets.usb_debugger_compat import (
 )
 from tools.research.onboard_debugger_bundle import inspect_and_unpack_bundle
 from tools.setup_usb_debugger import (
+    ONBOARDING_PROC_FILES,
     build_onboarding_bundle,
     detect_msc_camera,
     ensure_payload_binaries,
@@ -22,6 +24,33 @@ from tools.setup_usb_debugger import (
 
 ROOT = Path(__file__).resolve().parents[1]
 ILCE_7C_PULL = ROOT / "artifacts/hardware/ilce-7c-2.00-pull"
+
+
+def _minimal_elf32_arm() -> bytes:
+    """The smallest input ``normalize_elf_metadata`` accepts: ELF32 LE ARM, no sections.
+
+    Used where a test exercises the bundle's proc capture, not ELF identity; the
+    proprietary camera fixtures are not present on every host.
+    """
+    ident = b"\x7fELF\x01\x01\x01\x00" + b"\x00" * 8
+    body = struct.pack(
+        "<HHIIIIIHHHHHH",
+        3, 40, 1,  # e_type = ET_DYN, e_machine = EM_ARM, e_version
+        0,  # e_entry
+        0,  # e_phoff
+        0,  # e_shoff
+        0,  # e_flags
+        52,  # e_ehsize
+        0,  # e_phentsize
+        0,  # e_phnum
+        40,  # e_shentsize
+        0,  # e_shnum
+        0,  # e_shstrndx
+    )
+    return ident + body
+
+
+MINIMAL_ELF32_ARM = _minimal_elf32_arm()
 
 
 class _FakeSenserCam:
@@ -142,6 +171,81 @@ class TestSetupUsbDebugger(unittest.TestCase):
             unpacked = inspect_and_unpack_bundle(zip_path, root=tmp_root)
             self.assertTrue(unpacked["baseline_compatible"])
             self.assertIn('target_id="ilce_9999"', unpacked["spec_snippet"])
+
+    @staticmethod
+    def _bundle_identity(model_name: str = "ILCE-7M3") -> dict[str, str]:
+        return {
+            "model_name": model_name,
+            "model_code": "0032829540",
+            "firmware_version": "4.03",
+        }
+
+    def test_onboarding_bundle_carries_the_address_map_sources(self):
+        """A new body's bundle must carry the files a kernel address map is built from.
+
+        E0348's ILCE-6400 map and the uipc_queues fields in
+        src/a6400/targets/bodies/_common.py came from live reads of
+        /proc/kallsyms and /proc/osal/uipc; a bundle without them cannot
+        qualify a body at all.
+        """
+        wanted = {
+            "/proc/kallsyms": b"c0008000 t _stext\nc0008040 T memcpy\n",
+            "/proc/osal/uipc": b"queue 0 1 2\n",
+            "/proc/149/comm": b"im.elf\n",
+            "/proc/149/maps": b"00400000-00401000 r-xp 00000000 01:00 1 /usr/sbin/im.elf\n",
+        }
+        files = {"/lib/libc.so.6": b"FAKE_LIBC", **wanted}
+        cam = _FakeSenserCam(files)
+        with tempfile.TemporaryDirectory() as tmp:
+            zip_path = build_onboarding_bundle(
+                cam, self._bundle_identity(), MINIMAL_ELF32_ARM, MINIMAL_ELF32_ARM, b"", False,
+                root=Path(tmp),
+            )
+            self.assertEqual(cam.writes, [], "Onboarding must never write to the camera")
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                names = set(zf.namelist())
+                for proc_path in wanted:
+                    self.assertIn("proc/" + Path(proc_path).name + ".txt", names)
+                self.assertEqual(zf.read("proc/kallsyms.txt"), wanted["/proc/kallsyms"])
+                self.assertEqual(zf.read("proc/uipc.txt"), wanted["/proc/osal/uipc"])
+                # comm and maps must not collide in the flattened proc/ layout.
+                self.assertEqual(zf.read("proc/comm.txt"), b"im.elf\n")
+                self.assertEqual(zf.read("proc/maps.txt"), wanted["/proc/149/maps"])
+
+    def test_onboarding_bundle_reports_failed_proc_reads(self):
+        """A missing proc entry is recorded as a failure, not dropped quietly."""
+        cam = _FakeSenserCam({"/lib/libc.so.6": b"FAKE_LIBC"})
+        with tempfile.TemporaryDirectory() as tmp:
+            zip_path = build_onboarding_bundle(
+                cam, self._bundle_identity(), MINIMAL_ELF32_ARM, MINIMAL_ELF32_ARM, b"", False,
+                root=Path(tmp),
+            )
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                report = json.loads(zf.read("compatibility_report.json").decode("utf-8"))
+                reads = report["proc_reads"]
+                self.assertEqual(sorted(reads), sorted(set(ONBOARDING_PROC_FILES)))
+                for entry in reads.values():
+                    self.assertEqual(entry["status"], "error")
+                    self.assertIn("130", entry["detail"])
+                self.assertIn("<read error:", zf.read("proc/kallsyms.txt").decode("utf-8"))
+
+    def test_onboarding_bundle_flags_a_withheld_kallsyms(self):
+        """Zeroed symbol addresses are recorded, never presented as a good capture."""
+        kallsyms = b"00000000 t _stext\n00000000 T memcpy\n"
+        cam = _FakeSenserCam(
+            {"/lib/libc.so.6": b"FAKE_LIBC", "/proc/kallsyms": kallsyms}
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            zip_path = build_onboarding_bundle(
+                cam, self._bundle_identity(), MINIMAL_ELF32_ARM, MINIMAL_ELF32_ARM, b"", False,
+                root=Path(tmp),
+            )
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                report = json.loads(zf.read("compatibility_report.json").decode("utf-8"))
+            kread = report["proc_reads"]["/proc/kallsyms"]
+            self.assertEqual(kread["status"], "read")
+            self.assertEqual(kread["lines"], 2)
+            self.assertEqual(kread["zero_address_lines"], 2)
 
     def test_run_setup_fails_cleanly_when_senser_times_out(self):
         import io

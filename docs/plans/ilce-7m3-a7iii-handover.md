@@ -66,7 +66,13 @@ That asymmetry is the single most useful lead for this body.
 
 Work one task per commit, on its own branch, then push and open a PR.
 
-- [ ] **1. Onboarding capture gap** — highest value, smallest change.
+- [x] **1. Onboarding capture gap** — highest value, smallest change.
+      Done on branch `feat/onboarding-kernel-symbol-capture`: `ONBOARDING_PROC_FILES` now also reads
+      `/proc/kallsyms`, `/proc/osal/uipc`, `/proc/149/comm` and `/proc/149/maps`, the report carries a
+      per-path `proc_reads` status, and a kallsyms that answers with all-zero addresses is recorded as
+      zero rather than counted as a capture. `comm` is read because PID 149 is `im.elf` only on the
+      ILCE-6400 (E0087 established that by reading it); on an unqualified body the maps file is only
+      evidence once the receipt says which process it describes.
       `tools/setup_usb_debugger.py:52-59` (`ONBOARDING_PROC_FILES`) reads `/proc/version`, `cpuinfo`,
       `modules`, `partitions`, `cmdline`, `iomem`, but **not** `/proc/kallsyms`, `/proc/osal/uipc`,
       or `/proc/149/maps`. Those are the documented sources for exactly the fields this body is
