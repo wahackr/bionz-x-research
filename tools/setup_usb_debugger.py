@@ -343,11 +343,11 @@ def run_setup(
             "until the A6400A adjust-command IDs are verified."
         )
         return 2
-    if spec is not None and not check_only:
+    if spec is not None and not check_only and spec.debugger_payload_qualified:
         print('[2/4] Ensuring prebuilt debugger binaries...')
         ensure_payload_binaries(spec, root=root)
     else:
-        print('[2/4] Skipping payload download (read-only / onboarding mode).')
+        print('[2/4] Skipping payload download (read-only mode, or no qualified payload for this body).')
 
     outcome: dict[str, object] = {'branch': None}
 

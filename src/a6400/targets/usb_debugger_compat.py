@@ -58,6 +58,19 @@ ZVE10_LIBUSBCMD_SHA256 = (
     "23b94deb094d31f160cfe1d46330f2425e94d4801dfccb66720c4cf4b81cfb7e"
 )
 
+# ILCE-7M3 (a7 III, FW 4.03) driver pair, pulled read-only through Senser FileControl from the
+# owner's physical body (E0757) and byte-for-byte identical to the earlier contributor export.
+# libusbcmd.so is the same build as ZV-E10 / ILCE-6400A; usb_extcmd.ko is the same size as the
+# ZV-E10 module but matches neither verified baseline, which is why this body stays pinned to its
+# own digests and carries no reference file.
+ILCE7M3_USB_EXTCMD_SIZE = 14796
+ILCE7M3_USB_EXTCMD_NORMALIZED_SHA256 = (
+    "591d4eff7363b8002e30d6e41a47069983312c09c98dde2d83a12b33c64e026b"
+)
+ILCE7M3_USB_EXTCMD_SHA256 = (
+    "e9ab051a9214879f6450f87775497564e73ab43c73090cc6003cd27e59191829"
+)
+
 DEFAULT_PAYLOAD_DAEMON = "devcrashday_a6400/a6400_usb_debugd.elf"
 DEFAULT_PAYLOAD_LAUNCHER = "devcrashday_a6400/hook/usb_debug_launcher.so"
 
@@ -85,7 +98,16 @@ PMCA_ARCHIVE_URL = "https://github.com/ma1co/Sony-PMCA-RE/archive/refs/heads/mas
 
 @dataclass(frozen=True)
 class DebuggerTargetSpec:
-    """Declarative compatibility contract for native USB debugger deployment."""
+    """Declarative compatibility contract for native USB debugger deployment.
+
+    ``debugger_payload_qualified`` is the write gate, not an ABI statement: it says a
+    ``payload_daemon``/``payload_launcher`` build has actually been run on this body.  A
+    body can have a perfectly matching driver pair and still be ``False`` — that is the
+    ILCE-7M3 case, where the driver pair is pinned but no debugger payload has ever been
+    executed on it, so only the read-only Senser paths and Sony's own PMCA tweaks are
+    allowed.  ``verify_camera_debugger_compatibility`` folds this flag into its
+    ``compatible`` verdict so every installer path refuses, not just the UI.
+    """
 
     target_id: str
     model_name: str
@@ -101,6 +123,7 @@ class DebuggerTargetSpec:
     payload_daemon: str = DEFAULT_PAYLOAD_DAEMON
     payload_launcher: str = DEFAULT_PAYLOAD_LAUNCHER
     bootstrap_mode: str = "senser_ff01"
+    debugger_payload_qualified: bool = True
     notes: str = ""
 
     def accepted_libusbcmd_variants(self) -> tuple[tuple[int, str], ...]:
@@ -198,6 +221,29 @@ USB_DEBUGGER_TARGETS: Mapping[str, DebuggerTargetSpec] = {
             "Native USB debugger and MTF2 touch layer verified over Senser terminal protocol."
         ),
     ),
+    "ilce_7m3": DebuggerTargetSpec(
+        target_id="ilce_7m3",
+        model_name="ILCE-7M3",
+        firmware_versions=("4.03",),
+        qualification="reference",
+        usb_extcmd_size=ILCE7M3_USB_EXTCMD_SIZE,
+        usb_extcmd_normalized_sha256=ILCE7M3_USB_EXTCMD_NORMALIZED_SHA256,
+        usb_extcmd_exact_sha256s=(ILCE7M3_USB_EXTCMD_SHA256,),
+        usb_extcmd_reference_paths=(),
+        libusbcmd_size=ZVE10_LIBUSBCMD_SIZE,
+        libusbcmd_sha256=ZVE10_LIBUSBCMD_SHA256,
+        bootstrap_mode="senser_ff01",
+        debugger_payload_qualified=False,
+        notes=(
+            "E0757: live ILCE-7M3 (FW 4.03, product code 0032829540), captured read-only through "
+            "Senser FileControl and agreeing byte for byte with the 2026-11-28 contributor export. "
+            "Registered for Sony's own PMCA tweaks only: no debugger payload build has ever run on "
+            "this body, its usb_extcmd.ko matches neither verified baseline, and its kernel symbol "
+            "map is offline-sourced from the 4.04 packaged updater (E0482), not from this 4.03 build. "
+            "The pinned digests describe the 4.03 build only — after the owner updates to 4.04 the "
+            "driver pair must be re-captured before anything here can be re-qualified."
+        ),
+    ),
 }
 
 
@@ -284,6 +330,8 @@ def verify_camera_debugger_compatibility(
         and ko_norm == spec.usb_extcmd_normalized_sha256
     )
 
+    payload_qualified = bool(spec.debugger_payload_qualified)
+
     reasons: list[str] = []
     if not lib_match:
         expected_str = " or ".join(f"{sz} B / {sha}" for sz, sha in accepted_libs)
@@ -296,10 +344,20 @@ def verify_camera_debugger_compatibility(
             "usb_extcmd.ko mismatch: "
             + str(ko_comparison.get("reason") or f"normalized={ko_norm}")
         )
+    if not payload_qualified:
+        # A matching driver pair says the camera will answer the debugger protocol; it says
+        # nothing about whether our payload binaries run on this kernel.  Keep that separate
+        # and keep it a refusal, so no installer path can treat a digest match as a licence
+        # to write (docs/plans/ilce-7m3-a7iii-handover.md, guardrails).
+        reasons.append(
+            f"no debugger payload build is qualified for {spec.model_name}; this body is "
+            "registered for read-only Senser checks and Sony's own PMCA tweaks only"
+        )
 
     return {
-        "compatible": lib_match and ko_match,
+        "compatible": lib_match and ko_match and payload_qualified,
         "target_id": spec.target_id,
+        "debugger_payload_qualified": payload_qualified,
         "model_name": spec.model_name,
         "qualification": spec.qualification,
         "libusbcmd_match": lib_match,
