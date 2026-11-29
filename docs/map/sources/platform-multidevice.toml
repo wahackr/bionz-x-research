@@ -8,7 +8,7 @@ title = "CXD90045 multi-device platform"
 scope = """
 Thirteen official updaters, nine kernels, command tables, IPC and call graphs, update-chain integrity, firmware signatures, additional bodies (ILCE-7RM4A, ILCE-7M3) and the project checkpoint inventory."""
 evidence_span = "see record index"
-reviewed = "2026-11-22"
+reviewed = "2026-11-29"
 records = [
   "notes/README.md",
   "notes/a6100-picture-profiles.md",
@@ -30,6 +30,7 @@ records = [
   "cross_model/uvc-modules.tsv",
   "external-ilce7c-usb-ids/*",
   "external-ilce7m3-403-onboarding/*",
+  "0757-ilce-7m3-live-onboarding-capture-empty-procfs.md",
   "manifests/*",
 ]
 
@@ -67,6 +68,13 @@ kind = "usb-identity"
 name = "ILCE-7RM4A (a7R IVA) reference body"
 aliases = ["054C:0D9D"]
 summary = "Second physically identified reference body: Mass Storage 054C:0D9D, native GetModelInfo on firmware 1.13."
+
+[[entity]]
+id = "platform.ilce7m3"
+kind = "usb-identity"
+name = "ILCE-7M3 (a7 III) live body"
+aliases = ["054C:0C02", "054C:0336", "0032829540"]
+summary = "Physically attached a7 III on firmware 4.03: Mass Storage 054C:0C02, Senser service mode 054C:0336, read-only onboarding capture through PMCA Senser FileControl."
 
 [[claim]]
 id = "C01"
@@ -167,6 +175,20 @@ text = "The ILCE-6100 Ver.1.00 and ILCE-6400 captures are distinct builds of the
 evidence = ["E0707", "E9101", "E0415"]
 
 [[claim]]
+id = "C15"
+entities = ["platform.ilce7m3", "platform.bodies"]
+status = "verified-physical"
+text = "A physically attached ILCE-7M3 on firmware 4.03 (product code 0032829540) enters Senser service mode and answers a read-only onboarding capture with exactly the bytes the 2026-11-28 contributor receipt recorded: usb_extcmd.ko 14,796 B normalized 591d4eff…, libusbcmd.so 15,996 B 23b94deb… — the latter byte-identical to the ZV-E10 / ILCE-6400A library, while the same-sized kernel module matches neither verified baseline. /etc/ld.so.preload is absent."
+evidence = ["E0757", "doc:external-ilce7m3-403-onboarding/README.md"]
+
+[[claim]]
+id = "C16"
+entities = ["platform.ilce7m3"]
+status = "verified-physical"
+text = "Senser FileControl READ yields an empty payload for procfs: all ten probed /proc paths (including kallsyms, osal/uipc and 149/maps) returned status read with 0 bytes on the ILCE-7M3, while regular files under /usr/kmod, /usr/lib and /lib read in full. The onboarding bundle therefore cannot produce a live address map for a new body."
+evidence = ["E0757"]
+
+[[claim]]
 id = "R01"
 entities = ["platform.ipc-graph"]
 status = "retracted"
@@ -182,6 +204,14 @@ state = "open"
 entities = ["platform.bodies"]
 evidence = ["E0477", "E0509", "E0646"]
 next = "Wire TargetProfile directly into UnicornMachine and InterpreterProbe so the same tools select any registered body."
+
+[[frontier]]
+id = "F02"
+title = "ILCE-7M3 4.03 address map"
+state = "open"
+entities = ["platform.ilce7m3", "platform.bodies"]
+evidence = ["E0757", "E0482"]
+next = "Senser procfs reads return empty (C16), so decode the Sony ILCE-7M3 4.03 packaged updater offline the way E0482 decoded 4.04 and compare against the gadget symbol addresses in src/a6400/targets/bodies/ilce_7m3.py; installing the debugger payload is refused while the kernel module matches no baseline."
 
 [[drift]]
 doc = "docs/PLATFORM_MODEL.md"
