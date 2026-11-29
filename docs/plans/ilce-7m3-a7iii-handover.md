@@ -16,8 +16,8 @@ Two roads, deliberately separated — they are not the same job:
 
 | Road | Needs | Status |
 | --- | --- | --- |
-| **PMCA tweaks** (Sony's own settings, e.g. recording cap) | Senser service-mode session only. No kernel addresses. | Reachable now, one PR away |
-| **Runtime mods** (Mod Loader v2, touch menu, open gate, silent shutter) | live 4.03 address map → qualified debugger spec → 7M3-built payloads → new MLv2 shim range → per-mod port | Blocked on a live capture from this body |
+| **PMCA tweaks** (Sony's own settings, e.g. recording cap) | Senser service-mode session only. No kernel addresses. | Reachable on `feat/register-ilce-7m3-tweaks-only` (E0758); the live write still needs the owner's go-ahead |
+| **Runtime mods** (Mod Loader v2, touch menu, open gate, silent shutter) | address map for the firmware the body runs → qualified debugger spec → 7M3-built payloads → new MLv2 shim range → per-mod port | Blocked: refused by `debugger_payload_qualified=False`, and the map route now runs through the owner updating to 4.04 |
 
 ## Camera identity (observed on a physical body)
 
@@ -41,7 +41,12 @@ at `src/a6400/targets/usb_debugger_compat.py:56-59` and `:170`. The normalized `
 digest matches **neither** verified baseline (`9d7c97bd…` at `:24-26`, `1083cadd…` at `:53-55`).
 That asymmetry is the single most useful lead for this body.
 
-## Why the app refuses this body today
+## Why the app refused this body before task 5
+
+Line numbers below are pre-task-5 and kept as they were measured; the registry and
+`camera_service.py` have shifted since. The four hard-coded catalog whitelists and the
+a6400-only payload paths are still exactly as described — task 5 changed only the gate, not the
+catalog.
 
 - The Mod Manager gates on a **model-name string match**, not on `TargetProfile.status`. It never
   imports `get_profile` / `DEFAULT_REGISTRY` / `TargetProfile`; its only registry import is
@@ -103,25 +108,38 @@ Work one task per commit, on its own branch, then push and open a PR.
       **`proc/kallsyms.txt` is 0 bytes, as are all nine other `proc/*.txt`:** Senser FileControl READ
       answers procfs with an empty payload while regular files read in full. The host prerequisites
       the run needed are in the runbook below.
-- [ ] **4. Decide from the real 4.03 map — the live-capture route is closed, use the offline route.**
-      The live address map cannot come from Senser (E0757), so decode the Sony ILCE-7M3 **4.03**
-      packaged updater offline the way E0482 decoded 4.04, and compare those gadget symbol addresses
-      against `ilce_7m3.py:24-32`. If they match, the map is validated for the 4.03 build and a
-      `DebuggerTargetSpec` for `ilce_7m3` can be added, pinning this body's own digests. If they
-      differ, record the true 4.03 map as a new evidence record first — do not overwrite the 4.04
-      claims. One cheap falsification of the procfs limit is worth doing first: add `/proc/uptime`
-      (a pseudo-file the firmware can size) to `ONBOARDING_PROC_FILES` and repeat the session — a
-      non-zero reply would mean procfs reading is recoverable per file, another zero closes it.
-      Installing the debugger payload is **not** a route: `usb_extcmd.ko` matches neither verified
-      baseline, which is exactly what the compatibility guard exists to refuse.
+- [x] **4. Superseded by an owner decision on 2026-11-29 — recorded in E0758, do not decode 4.03.**
+      The live address map cannot come from Senser (E0757), and the offline route proposed here
+      (decode the **4.03** packaged updater the way E0482 decoded 4.04) is **dropped**: the owner will
+      update the body to **4.04** with Sony's official updater, which is the firmware version the
+      profile's gadget symbol addresses were already taken from. So the map question becomes a
+      re-capture question, and it is the owner's action on their own camera — the project never
+      installs firmware. The cheap `/proc/uptime` falsification ran first (commit `6c87a35`) and
+      answered 0 bytes like the other nine paths, so procfs through FileControl stays closed.
+- [x] **5. Register `ILCE-7M3` behind an explicit write gate — done 2026-11-29 as
+      [E0758](../evidence/0758-ilce-7m3-registered-tweaks-only-payload-gate.md).**
+      `src/a6400/targets/usb_debugger_compat.py:224-246` adds the entry pinned to this body's own
+      E0757 digests (no reference file: its normalized `usb_extcmd.ko` matches no baseline) with the
+      new `debugger_payload_qualified=False` field, which `verify_camera_debugger_compatibility`
+      folds into `compatible` so a digest match is never a licence to write. Enforcement sits at
+      four points, because the verdict is not on every path: `camera_service.py:559-581` reports
+      `state: "msc_tweaks_only"`, `:799-804` blocks runtime mods in `plan_install`, `:884-892` raises
+      in `_bootstrap_debugger` **before** the service-mode switch, and
+      `tools/setup_usb_debugger.py:346-357` returns exit 2 before `senserShellCommand` and skips the
+      a6400 payload download. The UI shows the limited state instead of "not supported yet"
+      (`tools/mod_manager_ui/app.js:184`, `:1285-1289`, `styles.css:181-189`).
+      Commits `83d37d0`, `e72d713`, `81f4d90`, `7c11749`. Sony's own PMCA tweaks and the read-only
+      diagnostics bundle stay reachable; nothing was written to the camera in this task.
 
 ## Guardrails
 
-- **Do not** add an `ilce_7m3` `DebuggerTargetSpec` with `bootstrap_mode="senser_ff01"` without an
-  explicit qualification gate. It flips `detect_camera` to `state: "msc_verified"`
-  (`camera_service.py:559-576`), which removes the block at `:658-662` and makes the **un-gated**
-  PMCA tweak path reachable (`:1219-1241`). Runtime mods stay blocked by the catalog mismatch at
-  `:771-786`, but tweaks would start being written to an unqualified body.
+- **An `ilce_7m3` `DebuggerTargetSpec` with `bootstrap_mode="senser_ff01"` exists now, and the gate
+  that made it safe is `debugger_payload_qualified=False`.** Do not flip that flag, and do not move
+  the refusal into the compatibility verdict alone: the pin is the body's own capture, so the digests
+  match and `compatible` would say yes on every path that skips the verdict. The four enforcement
+  points listed in task 5 are the contract; a new installer path must consult the flag too. Without
+  it, registering the body flips `detect_camera` to `state: "msc_verified"` and makes the un-gated
+  PMCA tweak path reachable on a body no payload has ever run on.
 - PMCA tweaks persist in Sony's own backup area until toggled off (`apply_tweaks`,
   `camera_service.py:246-268`). They are not RAM-only. State that plainly to the user before enabling.
 - Follow `docs/STATUS_LABELS.md`: one label per model+firmware build, never stretch, no label without
@@ -191,7 +209,12 @@ Branch `fix/show-guided-diagnostics-result` carries: the live 4.03 identity reco
 onboarding result in its own output panel instead of proxying a click into the Tools & Setup panel.
 `ILCE_7M3` remains `STATUS_REFERENCE` (asserted at `tests/test_target_profiles.py:95`).
 
-Task 3 is executed and recorded as E0757; the map now carries the body as `platform.ilce7m3` with
-claims C15/C16 and frontier **F02** ("ILCE-7M3 4.03 address map"). The remaining blocker for runtime
-mods is unchanged in kind and narrower in form: a 4.03 symbol map obtained **offline**, because
-Senser will not serve `/proc`. Nothing about the a7 III earns a status label yet.
+Task 3 is executed and recorded as E0757; task 5 is done and recorded as E0758. The map carries the
+body as `platform.ilce7m3` with claims C15/C16/**C17** and frontier **F02**, whose route is now "the
+owner updates to 4.04, then re-capture" rather than an offline 4.03 decode.
+
+What the owner gets on this branch: the Mod Manager recognises the a7 III, says it supports Sony's
+own camera settings only, and applies tweaks if they ask it to — while every path that could write a
+debugger payload refuses before the camera is even switched into service mode. What is still open:
+the 4.04 re-capture, then the payload qualification (a camera write needing explicit scope), and
+task 2's fail-open, which is independent of this body. Nothing about the a7 III earns a status label.

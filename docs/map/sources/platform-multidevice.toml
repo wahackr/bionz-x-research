@@ -31,6 +31,7 @@ records = [
   "external-ilce7c-usb-ids/*",
   "external-ilce7m3-403-onboarding/*",
   "0757-ilce-7m3-live-onboarding-capture-empty-procfs.md",
+  "0758-ilce-7m3-registered-tweaks-only-payload-gate.md",
   "manifests/*",
 ]
 
@@ -74,7 +75,7 @@ id = "platform.ilce7m3"
 kind = "usb-identity"
 name = "ILCE-7M3 (a7 III) live body"
 aliases = ["054C:0C02", "054C:0336", "0032829540"]
-summary = "Physically attached a7 III on firmware 4.03: Mass Storage 054C:0C02, Senser service mode 054C:0336, read-only onboarding capture through PMCA Senser FileControl."
+summary = "Physically attached a7 III on firmware 4.03: Mass Storage 054C:0C02, Senser service mode 054C:0336, read-only onboarding capture through PMCA Senser FileControl; registered in USB_DEBUGGER_TARGETS as a tweaks-only body behind a debugger-payload gate."
 
 [[claim]]
 id = "C01"
@@ -189,6 +190,13 @@ text = "Senser FileControl READ yields an empty payload for procfs: all ten prob
 evidence = ["E0757"]
 
 [[claim]]
+id = "C17"
+entities = ["platform.ilce7m3", "platform.bodies"]
+status = "verified-offline"
+text = "ILCE-7M3 is registered in USB_DEBUGGER_TARGETS pinned to its own captured driver pair (no reference file shipped) with debugger_payload_qualified=False. That flag is the write gate: verify_camera_debugger_compatibility refuses even when both digests match, because the pin is the body's own capture, and the same flag refuses the app's debugger bootstrap, the runtime-mod plan and the setup tool before any Senser service-mode session — while Sony's own PMCA tweaks and the read-only capture stay allowed. Offline tests only; no tweak and no payload has ever been written to this body, and it carries no status label."
+evidence = ["E0758"]
+
+[[claim]]
 id = "R01"
 entities = ["platform.ipc-graph"]
 status = "retracted"
@@ -210,8 +218,8 @@ id = "F02"
 title = "ILCE-7M3 4.03 address map"
 state = "open"
 entities = ["platform.ilce7m3", "platform.bodies"]
-evidence = ["E0757", "E0482"]
-next = "Senser procfs reads return empty (C16), so decode the Sony ILCE-7M3 4.03 packaged updater offline the way E0482 decoded 4.04 and compare against the gadget symbol addresses in src/a6400/targets/bodies/ilce_7m3.py; installing the debugger payload is refused while the kernel module matches no baseline."
+evidence = ["E0757", "E0758", "E0482"]
+next = "Owner decision recorded in E0758: bring the body to 4.04 with Sony's official updater, then re-capture the driver pair read-only and compare it against the C17 pin; only a 4.04 body can be judged against the 4.04 gadget symbol addresses already in src/a6400/targets/bodies/ilce_7m3.py (E0482). The offline 4.03 updater decode is dropped. debugger_payload_qualified stays False until a payload build actually runs on the body, which is a camera write needing explicit scope."
 
 [[drift]]
 doc = "docs/PLATFORM_MODEL.md"
