@@ -1,4 +1,4 @@
-"""Sony ILCE-7M3 (a7 III) offline-sourced target profile."""
+"""Sony ILCE-7M3 (a7 III) reference profile with a live 4.03 identity."""
 from __future__ import annotations
 
 from src.a6400.targets.bodies._common import E0482, ILCE_6XXX_BOUNDARIES, ref
@@ -10,12 +10,16 @@ from src.a6400.targets.profile import (
     UsbPid,
 )
 
+EXTERNAL_ILCE7M3_ONBOARDING = "docs/evidence/external-ilce7m3-403-onboarding/README.md"
+
 ILCE_7M3 = TargetProfile(
     target_id="ilce_7m3",
     model_name="Sony ILCE-7M3 (a7 III)",
     status=STATUS_REFERENCE,
     soc_verified=True,
+    product_code="0032829540",
     firmware_version="4.04",
+    live_build_version="4.03",
     kernel_version="3.0.27_nl-rt106+ SMP preempt mod_unload ARMv7",
     kallsyms={
         "usb_gadgetcore_ioctl": 0x602BC864,
@@ -44,6 +48,8 @@ ILCE_7M3 = TargetProfile(
     ),
     modules={},
     sources={
+        "product_code": ref(EXTERNAL_ILCE7M3_ONBOARDING, "GetModelInfo reply from a physical ILCE-7M3 running 4.03"),
+        "live_build_version": ref(EXTERNAL_ILCE7M3_ONBOARDING, "camera firmware 4.03 observed on the physical body"),
         "firmware_version": ref(E0482, "packaged updater 4.04; config.yaml model 0x71030014"),
         "kernel_version": ref(E0482, "vermagic in this body's own vmlinux.bin (build 8.2.7.6, 2026-05-02)"),
         "kallsyms.usb_gadgetcore_ioctl": ref(E0482, "decoded from this body's vmlinux.bin 175df4fc..."),
@@ -60,9 +66,16 @@ ILCE_7M3 = TargetProfile(
         "kernel-side UVC node does not exist on this body (E0482 section 3, E0479).",
         "The stock id set does not include 0x0CA8, which the a6400 records as its mass-storage "
         "identity; do not assume one mass-storage pid across the family.",
+        "The offline kallsyms/kernel addresses and descriptor inventory describe the 4.04 packaged "
+        "updater, not the live 4.03 body. A live address map for 4.03 requires its own evidence; "
+        "the normalized usb_extcmd.ko and libusbcmd.so from the 4.03 onboarding export differ from "
+        "the verified baseline and target-specific debugger installation remains unvalidated "
+        "(external-ilce7m3-403-onboarding).",
     ),
     notes=(
         "Offline-sourced from its own packaged updater. This is the model the owner's issue #7 "
-        "named; the a7 III page exposes ten per-version changelog entries (E0481)."
+        "named; the a7 III page exposes ten per-version changelog entries (E0481). "
+        "Live identity (product code 0032829540, FW 4.03, MSC 054C:0C02, service 054C:0336) is "
+        "recorded from a contributor's onboarding export; it does not validate the offline addresses."
     ),
 )
