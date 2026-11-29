@@ -532,6 +532,26 @@
     return true;
   }
 
+  async function collectOnboarding(outputId) {
+    const guidedButton = document.getElementById("btn-wiz-diagnostics");
+    const toolsButton = document.getElementById("btn-collect-onboarding");
+    if (toolsButton.disabled) return;
+    guidedButton.disabled = toolsButton.disabled = true;
+    const out = document.getElementById(outputId);
+    out.classList.remove("hidden");
+    out.textContent = "Collecting read-only onboarding bundle via Senser...";
+    try {
+      const res = await apiCall("collect_onboarding");
+      out.textContent = JSON.stringify(res, null, 2);
+      toast("Read-only onboarding bundle exported.", "ok");
+    } catch (err) {
+      out.textContent = `Error: ${err.message}`;
+      handleMaybeDriverError(err);
+    } finally {
+      guidedButton.disabled = toolsButton.disabled = false;
+    }
+  }
+
   function renderReceipts() {
     const box = document.getElementById("receipts-list");
     const items = state.receipts || [];
@@ -1165,19 +1185,7 @@
       }
     });
 
-    document.getElementById("btn-collect-onboarding").addEventListener("click", async () => {
-      const out = document.getElementById("diag-output");
-      out.classList.remove("hidden");
-      out.textContent = "Collecting read-only onboarding bundle via Senser...";
-      try {
-        const res = await apiCall("collect_onboarding");
-        out.textContent = JSON.stringify(res, null, 2);
-        toast("Read-only onboarding bundle exported.", "ok");
-      } catch (err) {
-        out.textContent = `Error: ${err.message}`;
-        handleMaybeDriverError(err);
-      }
-    });
+    document.getElementById("btn-collect-onboarding").addEventListener("click", () => collectOnboarding("diag-output"));
 
     // Confirmation & Progress modal controls
     document.getElementById("confirm-checkbox").addEventListener("change", (ev) => {
@@ -1481,7 +1489,7 @@
     document.getElementById("btn-wiz-install").addEventListener("click", handleWizardInstall);
     document.getElementById("btn-wiz-undo-last").addEventListener("click", () => handleWizardRestore(true));
     document.getElementById("btn-wiz-restore-stock").addEventListener("click", () => handleWizardRestore(false));
-    document.getElementById("btn-wiz-diagnostics").addEventListener("click", () => document.getElementById("btn-collect-onboarding").click());
+    document.getElementById("btn-wiz-diagnostics").addEventListener("click", () => collectOnboarding("wiz-diagnostics-output"));
   }
 
   async function init() {
