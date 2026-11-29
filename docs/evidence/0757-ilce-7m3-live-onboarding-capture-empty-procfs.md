@@ -107,6 +107,11 @@ stalled USB gadget on the camera side, not a reboot. Because no debugger is inst
 Senser session had ended, camera responsiveness could not be re-checked through `/proc/uptime`;
 the operator's visual confirmation of the viewfinder is the only liveness evidence on record.
 
+A later host check the same evening leaves every claim above intact: `USB\VID_054C&PID_0994`
+(Sony HID, both its parent and child nodes) stood at status `OK`, with `0C01`, `0C02` and `0336`
+still phantom — so the gadget re-enumerated by itself and the stall described above was transient.
+Which composite mode the camera was in at that moment was not checked, and no reboot was observed.
+
 ## Repeatability
 
 Re-run needs: the camera in **Mass Storage** (`USB Connection` setting), the `0C02` node bound to

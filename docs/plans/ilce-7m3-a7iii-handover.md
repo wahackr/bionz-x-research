@@ -181,7 +181,8 @@ Prerequisites verified on the host that has the body attached. Line numbers are 
   viewfinder — a stalled USB gadget on the camera side, not a reboot. With no debugger installed and
   the Senser session closed, `/proc/uptime` continuity could not be checked; the operator's visual
   confirmation is the only liveness evidence on record. A replug or camera power cycle restores
-  enumeration before any further run.
+  enumeration before any further run; a check later the same evening found the Sony HID node
+  `054C:0994` back at status `OK` on its own, so the stall was transient.
 
 ## Where things stand
 
