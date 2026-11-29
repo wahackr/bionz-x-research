@@ -50,7 +50,7 @@
     stepMap: {},
     pendingInstallSelection: null,
     usbDriver: null,
-    wizard: { preset: "ram", detectTimer: null, ready: false },
+    wizard: { preset: "ram", detectTimer: null, detecting: false, ready: false },
     practice: false,
   };
 
@@ -182,7 +182,7 @@
     } else if (cam.state === "msc_verified") {
       subEl.textContent = "Mass Storage Ready · 1-Click will bootstrap debugger";
     } else if (cam.state === "msc_blocked") {
-      subEl.textContent = `Blocked (${cam.bootstrap_mode})`;
+      subEl.textContent = cam.detail || "Automatic installation blocked";
     } else {
       subEl.textContent = "Unsupported model · Use Onboarding Dump";
     }
@@ -530,6 +530,26 @@
     toast("Service mode needs the camera USB driver. Opening the driver installer...", "warn");
     openDriverModal();
     return true;
+  }
+
+  async function collectOnboarding(outputId) {
+    const guidedButton = document.getElementById("btn-wiz-diagnostics");
+    const toolsButton = document.getElementById("btn-collect-onboarding");
+    if (toolsButton.disabled) return;
+    guidedButton.disabled = toolsButton.disabled = true;
+    const out = document.getElementById(outputId);
+    out.classList.remove("hidden");
+    out.textContent = "Collecting read-only onboarding bundle via Senser...";
+    try {
+      const res = await apiCall("collect_onboarding");
+      out.textContent = JSON.stringify(res, null, 2);
+      toast("Read-only onboarding bundle exported.", "ok");
+    } catch (err) {
+      out.textContent = `Error: ${err.message}`;
+      handleMaybeDriverError(err);
+    } finally {
+      guidedButton.disabled = toolsButton.disabled = false;
+    }
   }
 
   function renderReceipts() {
@@ -1165,19 +1185,7 @@
       }
     });
 
-    document.getElementById("btn-collect-onboarding").addEventListener("click", async () => {
-      const out = document.getElementById("diag-output");
-      out.classList.remove("hidden");
-      out.textContent = "Collecting read-only onboarding bundle via Senser...";
-      try {
-        const res = await apiCall("collect_onboarding");
-        out.textContent = JSON.stringify(res, null, 2);
-        toast("Read-only onboarding bundle exported.", "ok");
-      } catch (err) {
-        out.textContent = `Error: ${err.message}`;
-        handleMaybeDriverError(err);
-      }
-    });
+    document.getElementById("btn-collect-onboarding").addEventListener("click", () => collectOnboarding("diag-output"));
 
     // Confirmation & Progress modal controls
     document.getElementById("confirm-checkbox").addEventListener("change", (ev) => {
@@ -1273,20 +1281,27 @@
       return { ready: false, searching: true, text: "Plugging in the practice camera..." };
     }
     if (st === "msc_unsupported") {
-      return { ready: false, unsupported: true, text: `${cam.model_name || "This camera"} is not supported yet. Nothing was changed. You can send a read-only diagnostics file to help add it.` };
+      return { ready: false, stopPolling: true, unsupported: true, text: `${cam.model_name || "This camera"} is not supported yet. Nothing was changed. You can send a read-only diagnostics file to help add it.` };
     }
     if (st === "msc_blocked") {
-      return { ready: false, text: cam.detail || "This camera/firmware combination is blocked for automatic install." };
+      return { ready: false, stopPolling: true, text: cam.detail || "This camera/firmware combination is blocked for automatic install." };
     }
-    if (switched && switched.length) {
+    if (switched?.some(attempt => attempt.sent)) {
       return { ready: false, searching: true, text: "Found the camera in a different USB mode and asked it to switch. If nothing happens in a few seconds, set USB Connection to Auto and replug." };
+    }
+    if (cam?.detail && !/no sony camera/i.test(cam.detail)) {
+      return { ready: false, searching: true, text: `Could not identify the camera. ${cam.detail}` };
     }
     return { ready: false, searching: true, text: "Looking for your camera... (this keeps checking by itself)" };
   }
 
   async function wizardDetect() {
+    if (state.wizard.detecting) return;
+    state.wizard.detecting = true;
+    const practice = state.practice;
     try {
       const res = await apiCall("detect_and_prepare");
+      if (state.practice !== practice || res.busy) return;
       state.camera = res.camera;
       state.toolchain = res.toolchain;
       if (res.usb_driver) state.usbDriver = res.usb_driver;
@@ -1299,17 +1314,20 @@
       renderCameraPill();
       renderDriverRestoreBanner();
       renderWizard();
+      if (d.ready || d.stopPolling) stopWizardPolling();
       if (d.ready) {
-        stopWizardPolling();
-        refreshWizardLedger();
+        await refreshWizardLedger();
       }
     } catch (err) {
       setConnectStatus(`Could not check the camera: ${friendly(err.message)}`, false);
+    } finally {
+      state.wizard.detecting = false;
     }
   }
 
   function startWizardPolling() {
     stopWizardPolling();
+    resetWizardLedger();
     wizardDetect();
     state.wizard.detectTimer = setInterval(() => { if (!state.pollTimer) wizardDetect(); }, 4000);
   }
@@ -1321,10 +1339,18 @@
     }
   }
 
+  function resetWizardLedger() {
+    document.getElementById("wiz-ledger").textContent = "Connect the camera to see what this app changed on it.";
+    document.getElementById("btn-wiz-undo-last").disabled = true;
+    document.getElementById("btn-wiz-restore-stock").disabled = true;
+  }
+
   async function refreshWizardLedger() {
     const box = document.getElementById("wiz-ledger");
+    const practice = state.practice;
     try {
       const led = await apiCall("get_ledger");
+      if (state.practice !== practice) return;
       const active = led.active || [];
       box.innerHTML = active.length
         ? `<div>Saved changes this app made on ${esc(led.camera?.model_name || "this camera")}:</div><ul>${active.map((e) => `<li>${esc(e.label)} <span class="tool-card-detail">(${esc(e.at)})</span></li>`).join("")}</ul>`
@@ -1332,7 +1358,7 @@
       document.getElementById("btn-wiz-undo-last").disabled = !active.length;
       document.getElementById("btn-wiz-restore-stock").disabled = !active.length;
     } catch (err) {
-      box.textContent = "Connect the camera to see what this app changed on it.";
+      if (state.practice === practice) resetWizardLedger();
     }
   }
 
@@ -1418,7 +1444,6 @@
     initializeSelections(state.catalog);
     renderAll();
     renderWizard();
-    refreshWizardLedger();
   }
 
   async function setPractice(on) {
@@ -1464,7 +1489,7 @@
     document.getElementById("btn-wiz-install").addEventListener("click", handleWizardInstall);
     document.getElementById("btn-wiz-undo-last").addEventListener("click", () => handleWizardRestore(true));
     document.getElementById("btn-wiz-restore-stock").addEventListener("click", () => handleWizardRestore(false));
-    document.getElementById("btn-wiz-diagnostics").addEventListener("click", () => document.getElementById("btn-collect-onboarding").click());
+    document.getElementById("btn-wiz-diagnostics").addEventListener("click", () => collectOnboarding("wiz-diagnostics-output"));
   }
 
   async function init() {

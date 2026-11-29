@@ -6,7 +6,7 @@
 area = "platform-multidevice"
 title = "CXD90045 multi-device platform"
 scope = """
-Thirteen official updaters, nine kernels, command tables, IPC and call graphs, update-chain integrity, firmware signatures, additional bodies (ILCE-7RM4A) and the project checkpoint inventory."""
+Thirteen official updaters, nine kernels, command tables, IPC and call graphs, update-chain integrity, firmware signatures, additional bodies (ILCE-7RM4A, ILCE-7M3) and the project checkpoint inventory."""
 evidence_span = "see record index"
 reviewed = "2026-11-22"
 records = [
@@ -29,6 +29,7 @@ records = [
   "cross_model/prediction-scores.tsv",
   "cross_model/uvc-modules.tsv",
   "external-ilce7c-usb-ids/*",
+  "external-ilce7m3-403-onboarding/*",
   "manifests/*",
 ]
 
