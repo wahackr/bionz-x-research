@@ -1316,6 +1316,75 @@ class TestIlce6400aSupport(unittest.TestCase):
             )
             self.assertTrue(any("Switch target profile first" in e for e in cross_mod_plan["blocking_errors"]))
 
+    def test_ilce_7m3_msc_body_gets_pmca_tweaks_and_refuses_every_write_path(self):
+        """E0757: the a7 III is registered, so Sony's own settings work — and nothing else does.
+
+        Registering the model is what makes the app stop refusing it outright, and a registered
+        body would normally be offered a debugger bootstrap plus Mod Loader v2.  The
+        ``debugger_payload_qualified`` gate is what keeps those two write paths shut while the
+        read/write Senser tweak path runs, so this test pins both halves.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            mlv2_dir = tmp_path / "mlv2"
+            _create_fake_mlv2_dir(mlv2_dir)
+            mlv2_status = validate_mlv2_build(mlv2_dir)
+            cat = build_catalog(root=PROJECT_ROOT, data_dir=tmp_path / "data")
+            transport = _FakeTransport(
+                debugger=None,
+                msc_identity={
+                    "model_name": "ILCE-7M3",
+                    "model_code": "0032829540",
+                    "firmware_version": "4.03",
+                },
+            )
+            svc = CameraService(root=PROJECT_ROOT, data_dir=tmp_path / "data", transport=transport)
+
+            cam = svc.detect_camera(mlv2_status=mlv2_status)
+            self.assertEqual(cam["state"], "msc_tweaks_only")
+            self.assertEqual(cam["qualification"], "reference")
+            self.assertIn("PMCA tweaks", cam["detail"])
+
+            tweak_plan = svc.plan_install(
+                {"runtime_mods": {}, "pmca_tweaks": {"recLimit": True}},
+                cat,
+                cam,
+                mlv2_status,
+                known_tweaks={"recLimit": False},
+            )
+            self.assertFalse(tweak_plan["blocking_errors"], tweak_plan["blocking_errors"])
+            self.assertFalse(tweak_plan["needs_debugger_bootstrap"])
+            self.assertFalse(tweak_plan["needs_runtime_sync"])
+
+            receipt = svc.execute_install(tweak_plan, cat, mlv2_status, confirmed_permanent=True)
+            self.assertEqual(receipt["status"], "success")
+            self.assertTrue(transport.applied_tweaks["recLimit"])
+            self.assertIsNone(receipt["bootstrap"])
+            self.assertIsNone(receipt["mlv2_sync"])
+            self.assertEqual(transport.senser_calls, 1, "tweaks must cost exactly one Senser session")
+
+            mod_plan = svc.plan_install(
+                {"runtime_mods": {"menu_touch_full": True}, "pmca_tweaks": {}},
+                cat,
+                cam,
+                mlv2_status,
+            )
+            self.assertTrue(
+                any("PMCA tweaks) only" in e for e in mod_plan["blocking_errors"]),
+                mod_plan["blocking_errors"],
+            )
+            with self.assertRaises(RuntimeError):
+                svc.execute_install(mod_plan, cat, mlv2_status, confirmed_permanent=True)
+
+            # A bootstrap request is refused before service mode is entered at all: the body's
+            # own pinned digests can match, so the compat verdict alone is not the guard.
+            with self.assertRaises(RuntimeError) as boot:
+                svc._bootstrap_debugger(
+                    emit=lambda *_a: None, wait_for_power_cycle_cb=None, cancel_event=None
+                )
+            self.assertIn("bootstrap is refused", str(boot.exception))
+            self.assertEqual(transport.senser_calls, 1, "a refused bootstrap must not enter Senser")
+
 
 class TestRearLcd60fpsMod(unittest.TestCase):
     def test_catalog_and_unicorn_suites_for_ilce6400_and_ilce6400a(self):

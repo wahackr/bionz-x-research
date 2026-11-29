@@ -556,6 +556,29 @@ class CameraService:
                         "Senser FileControl debugger installer. Runtime mod deployment is blocked."
                     ),
                 }
+            if spec is not None and not spec.debugger_payload_qualified:
+                # Registered, but only for the paths that are known not to write a payload:
+                # Sony's own PMCA tweaks through Senser TweakInterface and the read-only
+                # diagnostics bundle.  Saying "1-Click will bootstrap the debugger" here
+                # would be a claim this body has never earned (E0757).
+                return {
+                    "connected": True,
+                    "state": "msc_tweaks_only",
+                    "transport": "msc",
+                    "debugger_active": False,
+                    "model_name": model_name,
+                    "model_code": msc_identity.get("model_code", ""),
+                    "firmware_version": firmware_version,
+                    "qualification": spec.qualification,
+                    "bootstrap_mode": spec.bootstrap_mode,
+                    "mlv2_hook_state": "none",
+                    "staged_mods": [],
+                    "detail": (
+                        f"{model_name} is registered for Sony's own camera settings (PMCA tweaks) "
+                        "only. Runtime mods and the native USB debugger are blocked: no debugger "
+                        "payload build has been verified on this body."
+                    ),
+                }
             if spec is not None:
                 return {
                     "connected": True,
@@ -773,7 +796,13 @@ class CameraService:
                 str(camera.get("firmware_version") or "") or None,
             )
             cat_target = str(catalog.get("target_id") or "ilce_6400")
-            if cam_spec is not None and cam_spec.target_id != cat_target:
+            if cam_spec is not None and not cam_spec.debugger_payload_qualified:
+                blocking_errors.append(
+                    f"{cam_spec.model_name} is registered for Sony's own camera settings (PMCA "
+                    "tweaks) only.  No debugger payload build is verified for it, so runtime mods "
+                    "stay blocked; disable runtime mods to apply tweaks."
+                )
+            elif cam_spec is not None and cam_spec.target_id != cat_target:
                 if cam_spec.target_id in TARGET_MLV2_LAYOUTS:
                     blocking_errors.append(
                         f"Catalog target {cat_target!r} does not match connected camera {cam_spec.model_name} "
@@ -852,6 +881,15 @@ class CameraService:
         spec = find_debugger_target_by_model(model_name, fw)
         if spec is not None and spec.bootstrap_mode != "senser_ff01":
             raise RuntimeError(f"{spec.model_name} does not use Senser FileControl.")
+        if spec is not None and not spec.debugger_payload_qualified:
+            # Refuse before entering service mode at all.  The digest pin can match on such a
+            # body (it is the body's own capture), so the guard cannot live only in the
+            # compatibility verdict.
+            raise RuntimeError(
+                f"{spec.model_name} is registered for Sony's own camera settings (PMCA tweaks) "
+                "only; no debugger payload build is verified for this body, so the debugger "
+                "bootstrap is refused and nothing is written to the camera."
+            )
 
         payload_root = resolve_debugger_payload_root(root=self.root, data_dir=self.data_dir)
         outcome: dict[str, object] = {}
