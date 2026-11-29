@@ -75,12 +75,21 @@ Work one task per commit, on its own branch, then push and open a PR.
       live `/proc/osal/uipc` read (`src/a6400/targets/bodies/_common.py:38`,
       `bodies/ilce_7rm4a.py:93`). Extend the fake camera in `tests/test_setup_usb_debugger.py:112-137`.
       Acceptance: the bundle writes `proc/kallsyms.txt`, `proc/uipc.txt`, `proc/maps.txt`; all tests pass.
-- [ ] **2. Close the fail-open** — independent branch.
-      `camera_service.py:525` stamps `"qualification": "verified"` when `spec is None`;
-      `:771-786` only appends a blocking error when `cam_spec is not None`; `:334`, `:370`, `:1008`
-      do `TARGET_MLV2_LAYOUTS.get(target_id, TARGET_MLV2_LAYOUTS["ilce_6400"])`, silently substituting
-      a6400 hook addresses for an unknown body. Make `:525` report `unverified` and make the three
-      lookups raise. Add tests.
+- [x] **2. Close the fail-open** — independent branch.
+      Done on branch `fix/close-mod-manager-fail-open`. `_mlv2_layout()` (`camera_service.py:68`) now
+      backs the three former `TARGET_MLV2_LAYOUTS.get(target_id, TARGET_MLV2_LAYOUTS["ilce_6400"])`
+      lookups (`:353`, `:389`, `:1057`) and raises `KeyError` naming the target instead of handing out
+      a6400 hook addresses. A debugger-active camera whose model resolves to no spec now reports
+      `qualification: "unverified"` and `bootstrap_mode: "unknown"`, and its `detail` says the model is
+      not a registered debugger target (`:545`). `plan_install` appends a blocking error when
+      `cam_spec is None` (`:821`) instead of staying silent, so `execute_install` raises. The
+      `TARGET_MLV2_LAYOUTS.get(inspect_target_id, {})` classification lookup is left alone — it can only
+      leave `hook_state` unknown and never writes. Tests: `tests/test_mod_manager.py` 24 → 27.
+      **Still open, found while doing this:** `:509` invents `default_model = "ILCE-6400"` (or
+      `"ILCE-6400A"`) from the UI profile whenever MSC identity is unavailable, and `:513` then looks
+      *that* string up to pick `spec`. A debugger daemon that answers without an MSC read is therefore
+      still stamped with the dropdown body's qualification. Not changed here because several tests and the
+      UI header depend on that fallback; needs its own decision.
 - [ ] **3. Hardware step — the owner runs this, the agent instructs.**
       Scan Camera → **Send diagnostics (read-only)**. Bundle lands under `artifacts/onboarding/*.zip`.
       Nothing is written to the camera. Report the zip path and the `proc/kallsyms.txt` contents back.
