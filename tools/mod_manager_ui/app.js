@@ -181,6 +181,8 @@
       subEl.textContent = `USB Debugger Ready · MLv2: ${cam.mlv2_hook_state || "unknown"} · ${stagedCount} staged`;
     } else if (cam.state === "msc_verified") {
       subEl.textContent = "Mass Storage Ready · 1-Click will bootstrap debugger";
+    } else if (cam.state === "msc_tweaks_only") {
+      subEl.textContent = "Mass Storage Ready · Sony camera settings only";
     } else if (cam.state === "msc_blocked") {
       subEl.textContent = cam.detail || "Automatic installation blocked";
     } else {
@@ -1279,6 +1281,11 @@
     }
     if (cam.practice) {
       return { ready: false, searching: true, text: "Plugging in the practice camera..." };
+    }
+    if (st === "msc_tweaks_only") {
+      const who = cam.model_name || "your Sony camera";
+      const fw = cam.firmware_version ? ` (firmware ${cam.firmware_version})` : "";
+      return { ready: true, text: `✔ Found ${who}${fw}. This model supports Sony's own camera settings (recording limit, language, ...). Camera mods are not qualified for it yet. Go to step 2.` };
     }
     if (st === "msc_unsupported") {
       return { ready: false, stopPolling: true, unsupported: true, text: `${cam.model_name || "This camera"} is not supported yet. Nothing was changed. You can send a read-only diagnostics file to help add it.` };

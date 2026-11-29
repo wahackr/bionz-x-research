@@ -178,6 +178,16 @@ code, pre, .mono {
   box-shadow: 0 0 8px var(--blue);
 }
 
+/* Registered body whose tweaks path works and whose mod path does not: usable, but limited. */
+.camera-pill.state-msc_tweaks_only {
+  border-color: rgba(59, 130, 246, 0.35);
+  background: rgba(245, 158, 11, 0.06);
+}
+
+.camera-pill.state-msc_tweaks_only .status-dot {
+  background: var(--amber);
+}
+
 .camera-pill.state-msc_blocked,
 .camera-pill.state-msc_unsupported {
   border-color: rgba(245, 158, 11, 0.5);
