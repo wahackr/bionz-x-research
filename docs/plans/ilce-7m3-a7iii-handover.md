@@ -121,6 +121,43 @@ git switch fix/show-guided-diagnostics-result
 .\venv\Scripts\python.exe -m unittest discover -s tests -q
 ```
 
+## Windows host runbook for the capture (observed 2026-11-29)
+
+Prerequisites verified on the host that has the body attached. Line numbers are from
+`feat/onboarding-kernel-symbol-capture` (`cbe3082`), the only branch whose `ONBOARDING_PROC_FILES`
+(`tools/setup_usb_debugger.py:54-75`) carries the four address-map sources.
+
+- GUI environment: `python -m venv .venv-gui` + `pip install -r requirements-gui.txt` (all cp315
+  wheels exist for Python 3.15.2). `.\.venv-gui\Scripts\python.exe -m tools.mod_manager_gui
+  --self-test` then reports `"ok": true`. The preserved `venv/` is untouched.
+- PMCA-RE: cloned to the gitignored `Sony-PMCA-RE/` at `a82f5baaa8e9c3d9f28f94699e860fb2e48cc8e0`,
+  which is also upstream `master` HEAD and the commit `tools/research/a6400a_senser_acquire.py:29`
+  pins. `find_pmca_dir()` (`src/a6400/mod_manager/tools_bundle.py:159`) resolves it; the self-test
+  never downloads.
+- **The body must be in Mass Storage mode, not MTP.** PMCA-RE refuses the service-mode switch from
+  anything but a libusb-opened mass-storage device (`pmca/commands/usb.py:661-666`: "Only libusb
+  drivers are supported for switching to service mode"), and it prints that and returns without
+  raising, which `run_senser` (`camera_service.py:187-216`) turns into a failure rather than success.
+  With `USB Connection` on MTP the camera enumerates as `054C:0C01` and the session cannot start.
+- **A source checkout cannot rebind the driver by itself.** `wdi-simple.exe` lives under
+  `bundled_tools/libwdi/` (`usb_driver.py:40`, `helper_dir()` `:243`) and is produced only by
+  `installer/build_wdi_simple.ps1` (libwdi `30df0c0e051b0132c4b9ebed8c054bc8eb3aaaec`, needs the
+  VS2022 C++ workload). Without it `helper_status()["verified"]` is false, `_driver_swap`
+  (`camera_service.py:115-124`) yields without binding, and `run_senser` raises `DriverMissing`
+  (`:212`). Do not tell the owner to use the *Camera USB Driver…* dialog in that state.
+- First attempt on this host wrote **no** bundle: no `artifacts/mod-manager/artifacts/onboarding/`,
+  no `receipts/`, only `custom_mods/` and the `webview2/` profile. Cause, read from SetupAPI:
+  the camera node `USB\VID_054C&PID_0C02\CA86404564FF` was bound to `usbstor.inf` / service
+  `USBSTOR`, so PMCA could not open it.
+- The driver store already held device-specific libwdi WinUSB packages: `oem105.inf`
+  (original `ilce-7m3.inf`) for `USB\VID_054C&PID_0C02` and `oem165.inf` (original
+  `sony_usb_device.inf`) for `USB\VID_054C&PID_0336`. Windows does not re-rank an existing node when
+  a package is staged later, so the stale `USBSTOR` binding survived. `pnputil /remove-device
+  "USB\VID_054C&PID_0C02\CA86404564FF"` (elevated) plus a replug reinstalled the node onto
+  `oem105.inf` / service `WinUSB`. Neither package is a `bionzx_*.inf`, so
+  `our_driver_packages()` (`usb_driver.py:524`) never claims or removes them; while WinUSB holds
+  `0C02` the camera does not appear as a drive in Explorer.
+
 ## Where things stand
 
 Branch `fix/show-guided-diagnostics-result` carries: the live 4.03 identity recorded into the
