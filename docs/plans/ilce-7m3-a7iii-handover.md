@@ -92,7 +92,13 @@ Work one task per commit, on its own branch, then push and open a PR.
       Acceptance: the bundle writes `proc/kallsyms.txt`, `proc/uipc.txt`, `proc/maps.txt`; all tests pass.
       **Met only formally** — [E0757](../evidence/0757-ilce-7m3-live-onboarding-capture-empty-procfs.md)
       shows the entries exist at 0 bytes on the live body; see task 4's revised route.
-- [ ] **2. Close the fail-open** — independent branch.
+- [ ] **2. Close the fail-open** — implemented on PR #3
+      (`fix/close-mod-manager-fail-open`), not merged. **Not independent of task 5 after all:**
+      `git merge-tree` reports conflicts in `camera_service.py`, `tests/test_mod_manager.py` and this
+      plan file. The resolution rule is in PR #4's comments — keep the `msc_tweaks_only` branch
+      evaluated before the debugger-active branch, keep **both** `plan_install` errors (unregistered
+      body, and registered-but-payload-unqualified), keep both new tests.
+      Original finding below.
       `camera_service.py:525` stamps `"qualification": "verified"` when `spec is None`;
       `:771-786` only appends a blocking error when `cam_spec is not None`; `:334`, `:370`, `:1008`
       do `TARGET_MLV2_LAYOUTS.get(target_id, TARGET_MLV2_LAYOUTS["ilce_6400"])`, silently substituting
