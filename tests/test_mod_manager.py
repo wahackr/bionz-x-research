@@ -22,6 +22,7 @@ from src.a6400.mod_manager.camera_service import (
     REF_VIEW_BASE,
     TARGET_MLV2_LAYOUTS,
     CameraService,
+    _mlv2_layout,
 )
 from src.a6400.mod_manager.catalog import (
     MAX_ACTIVE_RUNTIME_MODS,
@@ -1315,6 +1316,103 @@ class TestIlce6400aSupport(unittest.TestCase):
                 mlv2_6400a,
             )
             self.assertTrue(any("Switch target profile first" in e for e in cross_mod_plan["blocking_errors"]))
+
+    def test_debugger_on_unregistered_model_is_not_reported_verified(self):
+        """A debugger answering on an unregistered body must not look qualified.
+
+        The live ILCE-7M3 (docs/plans/ilce-7m3-a7iii-handover.md) is the concrete
+        case.  detect_camera used to stamp qualification="verified" and
+        bootstrap_mode="senser_ff01" whenever the model string resolved to no
+        debugger target, and plan_install added no blocking error in that case --
+        so runtime mods would have proceeded on the catalog's ILCE-6400 hook sites.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            mlv2_dir = tmp_path / "mlv2"
+            _create_fake_mlv2_dir(mlv2_dir)
+            mlv2_status = validate_mlv2_build(mlv2_dir)
+            cat = build_catalog(root=PROJECT_ROOT, data_dir=tmp_path / "data", target_id="ilce_6400")
+            for mod in cat["runtime_mods"]:
+                if mod["id"] == "menu_touch_full":
+                    fake_mod = tmp_path / mod["filename"]
+                    fake_mod.write_bytes(_make_smod_v2(mod["title"]))
+                    mod["available"] = True
+                    mod["path"] = str(fake_mod)
+
+            dbg = _FakeDebugger(hook_state="stock")
+            dbg.memory = mock.Mock(  # type: ignore[method-assign]
+                side_effect=AssertionError("must not read ILCE-6400 hook sites on an unregistered body")
+            )
+            svc = CameraService(
+                root=PROJECT_ROOT,
+                data_dir=tmp_path / "data",
+                transport=_FakeTransport(
+                    debugger=dbg,
+                    msc_identity={
+                        "model_name": "ILCE-7M3",
+                        "model_code": "0032829540",
+                        "firmware_version": "4.03",
+                    },
+                ),
+            )
+            cam = svc.detect_camera(mlv2_status=mlv2_status)
+            self.assertEqual(cam["state"], "debugger_ready")
+            self.assertEqual(cam["qualification"], "unverified")
+            self.assertEqual(cam["bootstrap_mode"], "unknown")
+            self.assertEqual(cam["mlv2_hook_state"], "unknown")
+            self.assertIn("ILCE-7M3 is not a registered debugger target", cam["detail"])
+
+            mod_plan = svc.plan_install(
+                {"runtime_mods": {"menu_touch_full": True}, "pmca_tweaks": {}},
+                cat,
+                cam,
+                mlv2_status,
+            )
+            self.assertTrue(
+                any("is not a registered debugger target" in e for e in mod_plan["blocking_errors"]),
+                mod_plan["blocking_errors"],
+            )
+            with self.assertRaises(RuntimeError):
+                svc.execute_install(mod_plan, cat, mlv2_status, confirmed_permanent=True)
+            dbg.memory.assert_not_called()
+
+            # PMCA tweaks are a separate road; this change must not gate them silently.
+            tweak_plan = svc.plan_install(
+                {"runtime_mods": {}, "pmca_tweaks": {"recLimit": True}},
+                cat,
+                cam,
+                mlv2_status,
+                known_tweaks={"recLimit": False},
+            )
+            self.assertFalse(tweak_plan["blocking_errors"], tweak_plan["blocking_errors"])
+            self.assertEqual(len(tweak_plan["tweak_changes"]), 1)
+
+    def test_mlv2_layout_refuses_to_substitute_another_body(self):
+        """Every registered-but-unqualified body must be refused, not mapped to ILCE-6400."""
+        for target_id in ("ilce_7m3", "ilce_7c", "zv_e10", "ilce_6400a_ref", "unknown"):
+            with self.assertRaises(KeyError) as ctx:
+                _mlv2_layout(target_id)
+            self.assertIn(target_id, str(ctx.exception))
+        self.assertIs(_mlv2_layout("ilce_6400"), TARGET_MLV2_LAYOUTS["ilce_6400"])
+        self.assertIs(_mlv2_layout("ilce_6400a"), TARGET_MLV2_LAYOUTS["ilce_6400a"])
+
+    def test_hook_reads_raise_for_an_unregistered_target(self):
+        """_read_im_layout / _read_hooks must raise before touching camera memory."""
+        with tempfile.TemporaryDirectory() as tmp:
+            svc = CameraService(root=PROJECT_ROOT, data_dir=Path(tmp) / "data", transport=_FakeTransport())
+            dbg = _FakeDebugger(hook_state="stock")
+            dbg.memory = mock.Mock(  # type: ignore[method-assign]
+                side_effect=AssertionError("must not read another body's hook sites")
+            )
+            dbg.read_all = mock.Mock(  # type: ignore[method-assign]
+                side_effect=AssertionError("must not read maps for an unregistered target")
+            )
+            with self.assertRaises(KeyError):
+                svc._read_im_layout(dbg, 149, target_id="ilce_7m3")
+            with self.assertRaises(KeyError):
+                svc._read_hooks(dbg, 149, 0, target_id="ilce_7m3")
+            dbg.read_all.assert_not_called()
+            dbg.memory.assert_not_called()
 
 
 class TestRearLcd60fpsMod(unittest.TestCase):

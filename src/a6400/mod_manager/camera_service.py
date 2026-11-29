@@ -65,6 +65,25 @@ PRELOAD_REMOTE = "/etc/ld.so.preload"
 SENSER_ABSENT_MARKER = "Senser file control error 130"
 
 
+def _mlv2_layout(target_id: str) -> dict[str, Any]:
+    """Return the Mod Loader v2 layout registered for ``target_id``.
+
+    Every caller used to fall back to ``TARGET_MLV2_LAYOUTS["ilce_6400"]``, so a body
+    with no registered layout was read and hooked at ILCE-6400 addresses -- absolute
+    sites inside a different firmware image.  An unregistered body has no known hook
+    sites, so refusing is the only honest answer
+    (``docs/plans/ilce-7m3-a7iii-handover.md`` task 2).
+    """
+    layout = TARGET_MLV2_LAYOUTS.get(target_id)
+    if layout is None:
+        raise KeyError(
+            f"No Mod Loader v2 layout is registered for target {target_id!r}; registered "
+            f"targets: {sorted(TARGET_MLV2_LAYOUTS)}. Refusing to substitute another "
+            "body's hook addresses."
+        )
+    return layout
+
+
 def _senser_file_absent(cam: Any, path: str) -> bool:
     """True when a Senser read reports the file as absent (error 130)."""
     try:
@@ -331,9 +350,9 @@ class CameraService:
         target_id: str = "ilce_6400",
     ) -> dict[str, int | None]:
         """Resolve ``viewUnified2.so`` and ``libtestcmd.so`` runtime bases from ``/proc/<pid>/maps``."""
-        spec = TARGET_MLV2_LAYOUTS.get(target_id, TARGET_MLV2_LAYOUTS["ilce_6400"])
-        ref_view = int(spec["ref_view_base"])
-        ref_testcmd = int(spec["ref_testcmd_base"])
+        layout = _mlv2_layout(target_id)
+        ref_view = int(layout["ref_view_base"])
+        ref_testcmd = int(layout["ref_testcmd_base"])
         maps_bytes, _ = dbg.read_all(f"/proc/{im_pid}/maps", limit=512 * 1024)
         view_base: int | None = None
         testcmd_base: int | None = None
@@ -367,7 +386,7 @@ class CameraService:
         *,
         target_id: str = "ilce_6400",
     ) -> dict[str, str]:
-        hooks = TARGET_MLV2_LAYOUTS.get(target_id, TARGET_MLV2_LAYOUTS["ilce_6400"])["hooks"]
+        hooks = _mlv2_layout(target_id)["hooks"]
         return {
             name: dbg.memory(im_pid, (addr + view_bias) & 0xFFFFFFFF, size).hex()
             for name, (addr, size) in hooks.items()
@@ -495,6 +514,10 @@ class CameraService:
             hook_state = "unknown"
             hooks = dbg_details.get("hooks", {})
             testcmd_bias = dbg_details.get("testcmd_bias")
+            # Deliberately different from _mlv2_layout(): an unregistered
+            # inspect_target_id gives {} here, which leaves hook_state "unknown"
+            # instead of reading another body's hook sites.  This lookup only
+            # classifies what is already on the camera; it never writes.
             hook_defs = TARGET_MLV2_LAYOUTS.get(inspect_target_id, {}).get("hooks", {})
             if (
                 mlv2_status
@@ -514,6 +537,22 @@ class CameraService:
                     hook_state = "v2"
             if hook_state == "unknown" and dbg_details.get("core_present"):
                 hook_state = "v2_core_staged"
+            if spec is None:
+                # A debugger daemon answered, but this model resolves to no registered
+                # debugger target.  Stamping "verified"/"senser_ff01" here (the previous
+                # behaviour) presented an unqualified body as qualified to every
+                # consumer of this dict, including the plan/execute path.
+                qualification = "unverified"
+                bootstrap_mode = "unknown"
+                detail = (
+                    "Native USB debugger active in normal Mass Storage mode. "
+                    f"{model_name or 'Unknown model'} is not a registered debugger target, "
+                    "so no Mod Loader v2 hook layout is known for it."
+                )
+            else:
+                qualification = spec.qualification
+                bootstrap_mode = spec.bootstrap_mode
+                detail = "Native USB debugger active in normal Mass Storage mode."
             return {
                 "connected": True,
                 "state": "debugger_ready",
@@ -522,8 +561,8 @@ class CameraService:
                 "model_name": model_name,
                 "model_code": model_code,
                 "firmware_version": firmware_version,
-                "qualification": spec.qualification if spec else "verified",
-                "bootstrap_mode": spec.bootstrap_mode if spec else "senser_ff01",
+                "qualification": qualification,
+                "bootstrap_mode": bootstrap_mode,
                 "mlv2_hook_state": hook_state,
                 "staged_mods": dbg_details["staged_mods"],
                 "uptime": dbg_details["uptime"],
@@ -531,7 +570,7 @@ class CameraService:
                 "im_comm": dbg_details["im_comm"],
                 "debugger_info": dbg_details["debugger_info"],
                 "log_tail": dbg_details["log_tail"],
-                "detail": "Native USB debugger active in normal Mass Storage mode.",
+                "detail": detail,
             }
 
         if msc_identity is not None:
@@ -773,7 +812,17 @@ class CameraService:
                 str(camera.get("firmware_version") or "") or None,
             )
             cat_target = str(catalog.get("target_id") or "ilce_6400")
-            if cam_spec is not None and cam_spec.target_id != cat_target:
+            if cam_spec is None:
+                # The model resolved to no debugger target at all, so there is no
+                # target_id to compare against the catalog and no hook layout that
+                # could be correct for it.  Silence here used to let runtime mods
+                # through with the catalog's (ILCE-6400) hook addresses.
+                blocking_errors.append(
+                    f"Mod Loader v2 runtime mods need a hook layout for "
+                    f"{camera.get('model_name') or 'the connected camera'!r}, which is not a "
+                    "registered debugger target; disable runtime mods to apply PMCA tweaks only."
+                )
+            elif cam_spec.target_id != cat_target:
                 if cam_spec.target_id in TARGET_MLV2_LAYOUTS:
                     blocking_errors.append(
                         f"Catalog target {cat_target!r} does not match connected camera {cam_spec.model_name} "
@@ -1005,7 +1054,7 @@ class CameraService:
         build_dir = Path(str(mlv2_status["path"]))
         verified_mlv2 = validate_mlv2_build(build_dir)
         target_id = str(verified_mlv2.get("target_id") or "ilce_6400")
-        hook_defs = TARGET_MLV2_LAYOUTS.get(target_id, TARGET_MLV2_LAYOUTS["ilce_6400"])["hooks"]
+        hook_defs = _mlv2_layout(target_id)["hooks"]
         core_bytes = (build_dir / "core.bin").read_bytes()
         req_bytes = (build_dir / "mlv2.req").read_bytes()
         guard_bytes = (build_dir / "mlv2_guard_arm").read_bytes()
