@@ -4,7 +4,7 @@
 
 - **Scope:** Thirteen official updaters, nine kernels, command tables, IPC and call graphs, update-chain integrity, firmware signatures, additional bodies (ILCE-7RM4A, ILCE-7M3) and the project checkpoint inventory.
 - **Evidence span:** see record index; last reviewed 2026-11-29.
-- **Deep review:** 0 of 26 records read in full and checked claim by claim ([curation plan](CURATION_PLAN.md)); the rest are curated from titles, lead paragraphs and consolidated documents.
+- **Deep review:** 0 of 27 records read in full and checked claim by claim ([curation plan](CURATION_PLAN.md)); the rest are curated from titles, lead paragraphs and consolidated documents.
 - **Status legend:** PHYSICAL = observed on the camera/host; OFFLINE = disassembly, Unicorn or static proof; INFERENCE = argued from evidence, not observed directly; RETRACTED/REFUTED = do not rely on, kept to prevent re-derivation.
 
 The evidence records are authoritative; follow the links before acting on a claim.
@@ -20,8 +20,8 @@ The evidence records are authoritative; follow the links before acting on a clai
 ### <a id="f02"></a>F02 - ILCE-7M3 4.03 address map
 
 - **State:** `open`
-- **Next:** Senser procfs reads return empty (C16), so decode the Sony ILCE-7M3 4.03 packaged updater offline the way E0482 decoded 4.04 and compare against the gadget symbol addresses in src/a6400/targets/bodies/ilce_7m3.py; installing the debugger payload is refused while the kernel module matches no baseline.
-- **Evidence:** [E0757](../evidence/0757-ilce-7m3-live-onboarding-capture-empty-procfs.md), [E0482](../evidence/0482-three-stubs-gain-sourced-values.md)
+- **Next:** Owner decision recorded in E0758: bring the body to 4.04 with Sony's official updater, then re-capture the driver pair read-only and compare it against the C17 pin; only a 4.04 body can be judged against the 4.04 gadget symbol addresses already in src/a6400/targets/bodies/ilce_7m3.py (E0482). The offline 4.03 updater decode is dropped. debugger_payload_qualified stays False until a payload build actually runs on the body, which is a camera write needing explicit scope.
+- **Evidence:** [E0757](../evidence/0757-ilce-7m3-live-onboarding-capture-empty-procfs.md), [E0758](../evidence/0758-ilce-7m3-registered-tweaks-only-payload-gate.md), [E0482](../evidence/0482-three-stubs-gain-sourced-values.md)
 
 ## Entities
 
@@ -43,6 +43,7 @@ Current knowledge:
 - **C13** `OFFLINE` A research checkpoint and publication audit inventoried local evidence at E0110. ([E0110](../evidence/0110-research-checkpoint-and-github-publication.md), [0110-local-evidence-inventory](../evidence/manifests/0110-local-evidence-inventory.json))
 - **C14** `OFFLINE` The ILCE-6100 Ver.1.00 and ILCE-6400 captures are distinct builds of the same Sony CE Linux 8.2.6.0 release: version.txt reads 38115_03.2021040601 on the a6100 and 38111_06.2021081003 on the a6400, and the kernels were built on different hosts and dates. Their partition size map is identical (1,360,986,112 bytes over 18 partitions), but only nflasha16, nflasha23 and nflashaB1 are byte-identical; the other 15 differ. ([E0707](../evidence/0707-firmware-dump-sets-a6100-a6400.md), [E9101](../evidence/9101-a6100-picture-profile-gate.md), [E0415](../evidence/0415-nflasha-boot-decode-and-full-emulation-roadmap.md))
 - **C15** `PHYSICAL` A physically attached ILCE-7M3 on firmware 4.03 (product code 0032829540) enters Senser service mode and answers a read-only onboarding capture with exactly the bytes the 2026-11-28 contributor receipt recorded: usb_extcmd.ko 14,796 B normalized 591d4eff…, libusbcmd.so 15,996 B 23b94deb… — the latter byte-identical to the ZV-E10 / ILCE-6400A library, while the same-sized kernel module matches neither verified baseline. /etc/ld.so.preload is absent. ([E0757](../evidence/0757-ilce-7m3-live-onboarding-capture-empty-procfs.md), [README](../evidence/external-ilce7m3-403-onboarding/README.md))
+- **C17** `OFFLINE` ILCE-7M3 is registered in USB_DEBUGGER_TARGETS pinned to its own captured driver pair (no reference file shipped) with debugger_payload_qualified=False. That flag is the write gate: verify_camera_debugger_compatibility refuses even when both digests match, because the pin is the body's own capture, and the same flag refuses the app's debugger bootstrap, the runtime-mod plan and the setup tool before any Senser service-mode session — while Sony's own PMCA tweaks and the read-only capture stay allowed. Offline tests only; no tweak and no payload has ever been written to this body, and it carries no status label. ([E0758](../evidence/0758-ilce-7m3-registered-tweaks-only-payload-gate.md))
 
 ### <a id="platform-command-table"></a>Command tables and the 0x413b Movie Eye AF value
 
@@ -99,7 +100,7 @@ Current knowledge:
 
 `platform.ilce7m3` | usb-identity
 
-Physically attached a7 III on firmware 4.03: Mass Storage 054C:0C02, Senser service mode 054C:0336, read-only onboarding capture through PMCA Senser FileControl.
+Physically attached a7 III on firmware 4.03: Mass Storage 054C:0C02, Senser service mode 054C:0336, read-only onboarding capture through PMCA Senser FileControl; registered in USB_DEBUGGER_TARGETS as a tweaks-only body behind a debugger-payload gate.
 
 Aliases: `054C:0C02`, `054C:0336`, `0032829540`
 
@@ -107,8 +108,9 @@ Current knowledge:
 
 - **C15** `PHYSICAL` A physically attached ILCE-7M3 on firmware 4.03 (product code 0032829540) enters Senser service mode and answers a read-only onboarding capture with exactly the bytes the 2026-11-28 contributor receipt recorded: usb_extcmd.ko 14,796 B normalized 591d4eff…, libusbcmd.so 15,996 B 23b94deb… — the latter byte-identical to the ZV-E10 / ILCE-6400A library, while the same-sized kernel module matches neither verified baseline. /etc/ld.so.preload is absent. ([E0757](../evidence/0757-ilce-7m3-live-onboarding-capture-empty-procfs.md), [README](../evidence/external-ilce7m3-403-onboarding/README.md))
 - **C16** `PHYSICAL` Senser FileControl READ yields an empty payload for procfs: all ten probed /proc paths (including kallsyms, osal/uipc and 149/maps) returned status read with 0 bytes on the ILCE-7M3, while regular files under /usr/kmod, /usr/lib and /lib read in full. The onboarding bundle therefore cannot produce a live address map for a new body. ([E0757](../evidence/0757-ilce-7m3-live-onboarding-capture-empty-procfs.md))
+- **C17** `OFFLINE` ILCE-7M3 is registered in USB_DEBUGGER_TARGETS pinned to its own captured driver pair (no reference file shipped) with debugger_payload_qualified=False. That flag is the write gate: verify_camera_debugger_compatibility refuses even when both digests match, because the pin is the body's own capture, and the same flag refuses the app's debugger bootstrap, the runtime-mod plan and the setup tool before any Senser service-mode session — while Sony's own PMCA tweaks and the read-only capture stay allowed. Offline tests only; no tweak and no payload has ever been written to this body, and it carries no status label. ([E0758](../evidence/0758-ilce-7m3-registered-tweaks-only-payload-gate.md))
 
-## Record index (37 files)
+## Record index (38 files)
 
 Extracted from the files themselves: title, first date, and up to two lines that mention a correction, retraction or supersession. Every file under `docs/evidence/` belongs to at least one area.
 
@@ -135,6 +137,7 @@ Extracted from the files themselves: title, first date, and up to two lines that
 | [E0666](../evidence/0666-a6400-updater-signature-verification.md) | 2026-11-21 | Updater firmware signature: how the camera checks it and whether custom firmware can be pushed (ILCE-6400) |  | CRAMFS writing pitfall (corrected) |
 | [E0678](../evidence/0678-ilce-7rm4a-usb-pids-are-bk4-preset-units.md) | 2026-11-22 | ILCE-7RM4A per-mode USB product ids are BK4 preset units, not compiled descriptors |  | 6. Superseded / boundary are superseded: `0x0D9F` is the BK4 preset unit `0x00E70035` that DID `0x3B` of the stock USB |
 | [E0757](../evidence/0757-ilce-7m3-live-onboarding-capture-empty-procfs.md) | 2026-11-29 | ILCE-7M3 live onboarding capture: the driver pair reproduces the 4.03 contributor receipt byte for byte, and every /proc read comes back empty |  |  |
+| [E0758](../evidence/0758-ilce-7m3-registered-tweaks-only-payload-gate.md) | 2026-11-29 | ILCE-7M3 registered as a tweaks-only debugger target behind an explicit payload gate |  | If the digests move, this entry is superseded by the new capture, not edited. |
 | [aes-key-blocks.tsv](../evidence/cross_model/aes-key-blocks.tsv) |  | attachment |  |  |
 | [command-delta.tsv](../evidence/cross_model/command-delta.tsv) |  | attachment |  |  |
 | [ipc-callgraph-bodies-e0663.tsv](../evidence/cross_model/ipc-callgraph-bodies-e0663.tsv) |  | attachment |  |  |

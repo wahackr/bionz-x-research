@@ -1443,7 +1443,8 @@
         "C11",
         "C13",
         "C14",
-        "C15"
+        "C15",
+        "C17"
       ],
       "inactive_claims": []
     },
@@ -1520,7 +1521,8 @@
       "anchor": "platform-multidevice.md#platform-ilce7m3",
       "active_claims": [
         "C15",
-        "C16"
+        "C16",
+        "C17"
       ],
       "inactive_claims": []
     },
@@ -11428,6 +11430,21 @@
         "file": "0757-ilce-7m3-live-onboarding-capture-empty-procfs.md"
       }
     ],
+    "E0758": [
+      {
+        "area": "platform-multidevice",
+        "kind": "claim",
+        "id": "C17",
+        "file": "0758-ilce-7m3-registered-tweaks-only-payload-gate.md",
+        "status": "verified-offline"
+      },
+      {
+        "area": "platform-multidevice",
+        "kind": "frontier",
+        "id": "F02",
+        "file": "0758-ilce-7m3-registered-tweaks-only-payload-gate.md"
+      }
+    ],
     "E9001": [
       {
         "area": "l3-userspace",
@@ -14105,6 +14122,9 @@
       "imaging-pipeline"
     ],
     "0757-ilce-7m3-live-onboarding-capture-empty-procfs.md": [
+      "platform-multidevice"
+    ],
+    "0758-ilce-7m3-registered-tweaks-only-payload-gate.md": [
       "platform-multidevice"
     ],
     "9001-l3-grm-osd-unit-4092e-refusal-and-newselect-timer-fix.md": [
