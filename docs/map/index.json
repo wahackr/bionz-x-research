@@ -64,7 +64,7 @@
     "platform-multidevice": {
       "title": "CXD90045 multi-device platform",
       "doc": "docs/map/platform-multidevice.md",
-      "reviewed": "2026-11-22",
+      "reviewed": "2026-11-29",
       "evidence_span": "see record index"
     },
     "qemu-a6400": {
@@ -1442,7 +1442,8 @@
         "C08",
         "C11",
         "C13",
-        "C14"
+        "C14",
+        "C15"
       ],
       "inactive_claims": []
     },
@@ -1503,6 +1504,23 @@
       "anchor": "platform-multidevice.md#platform-ilce7rm4a",
       "active_claims": [
         "C12"
+      ],
+      "inactive_claims": []
+    },
+    "platform.ilce7m3": {
+      "area": "platform-multidevice",
+      "name": "ILCE-7M3 (a7 III) live body",
+      "kind": "usb-identity",
+      "address": null,
+      "aliases": [
+        "054C:0C02",
+        "054C:0336",
+        "0032829540"
+      ],
+      "anchor": "platform-multidevice.md#platform-ilce7m3",
+      "active_claims": [
+        "C15",
+        "C16"
       ],
       "inactive_claims": []
     },
@@ -8636,6 +8654,12 @@
         "id": "C05",
         "file": "0482-three-stubs-gain-sourced-values.md",
         "status": "verified-offline"
+      },
+      {
+        "area": "platform-multidevice",
+        "kind": "frontier",
+        "id": "F02",
+        "file": "0482-three-stubs-gain-sourced-values.md"
       }
     ],
     "E0483": [
@@ -11382,6 +11406,28 @@
         "file": "0755-a6400-live-tcp-10bit-hevc-raw-and-craw2-ddr-check.md"
       }
     ],
+    "E0757": [
+      {
+        "area": "platform-multidevice",
+        "kind": "claim",
+        "id": "C15",
+        "file": "0757-ilce-7m3-live-onboarding-capture-empty-procfs.md",
+        "status": "verified-physical"
+      },
+      {
+        "area": "platform-multidevice",
+        "kind": "claim",
+        "id": "C16",
+        "file": "0757-ilce-7m3-live-onboarding-capture-empty-procfs.md",
+        "status": "verified-physical"
+      },
+      {
+        "area": "platform-multidevice",
+        "kind": "frontier",
+        "id": "F02",
+        "file": "0757-ilce-7m3-live-onboarding-capture-empty-procfs.md"
+      }
+    ],
     "E9001": [
       {
         "area": "l3-userspace",
@@ -11632,6 +11678,13 @@
         "id": "C07",
         "file": "external-zve10-menu/README.md",
         "status": "verified-offline"
+      },
+      {
+        "area": "platform-multidevice",
+        "kind": "claim",
+        "id": "C15",
+        "file": "external-ilce7m3-403-onboarding/README.md",
+        "status": "verified-physical"
       }
     ],
     "a6400-scalarwebapi-session": [
@@ -14050,6 +14103,9 @@
     ],
     "0756-opengate-a1-libmpr-hook-sites-and-guarded-test-kit.md": [
       "imaging-pipeline"
+    ],
+    "0757-ilce-7m3-live-onboarding-capture-empty-procfs.md": [
+      "platform-multidevice"
     ],
     "9001-l3-grm-osd-unit-4092e-refusal-and-newselect-timer-fix.md": [
       "l3-userspace"

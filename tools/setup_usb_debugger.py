@@ -12,7 +12,9 @@ Flow:
    ``/etc/ld.so.preload``, and run post-boot ``camera_debugger.py info`` check.
 5. Branch B (new/unsupported model or ABI mismatch):
    Write nothing to the camera; collect read-only driver/libc/proc telemetry
-   into ``artifacts/onboarding/<MODEL>-FW<VER>-<TS>.zip`` for developer review.
+   (including ``/proc/kallsyms``, ``/proc/osal/uipc`` and the ``im.elf`` address
+   space) into ``artifacts/onboarding/<MODEL>-FW<VER>-<TS>.zip`` for developer
+   review.
 """
 from __future__ import annotations
 
@@ -56,6 +58,27 @@ ONBOARDING_PROC_FILES = (
     '/proc/partitions',
     '/proc/cmdline',
     '/proc/iomem',
+    # The ILCE-6400 kernel address map came from a live /proc/kallsyms read
+    # (E0348, 976,469 B; src/a6400/targets/bodies/ilce_6400.py:41,97-106) and
+    # uipc_queues from a live /proc/osal/uipc read
+    # (src/a6400/targets/bodies/_common.py:38).  Without these two a new body's
+    # bundle cannot yield an address map at all, so the session would have to be
+    # repeated on a body that has never been qualified.
+    '/proc/kallsyms',
+    '/proc/osal/uipc',
+    # PID 149 is im.elf on the ILCE-6400, and E0087 established that by reading
+    # /proc/149/comm rather than assuming it.  On a body we have never
+    # qualified, comm is what turns the maps file into evidence instead of a
+    # guess about which process it describes.
+    '/proc/149/comm',
+    '/proc/149/maps',
+    # E0757: on the live ILCE-7M3 every path above answered Senser FileControl
+    # READ with an empty payload (status 'read', 0 bytes) while regular files
+    # read in full.  /proc/uptime is the discriminator: the kernel reports it
+    # with a non-zero length, so a non-empty reply means the emptiness is
+    # per-file and procfs stays reachable, and another empty reply means
+    # FileControl simply will not serve procfs at all.
+    '/proc/uptime',
 )
 
 
@@ -224,11 +247,25 @@ def build_onboarding_bundle(
             libc_error = str(exc)
 
     proc_dumps: dict[str, str] = {}
+    proc_reads: dict[str, dict[str, object]] = {}
     for proc_path in ONBOARDING_PROC_FILES:
         try:
-            proc_dumps[proc_path] = cam.readFile(proc_path).decode('utf-8', errors='replace')
+            text = cam.readFile(proc_path).decode('utf-8', errors='replace')
+            proc_dumps[proc_path] = text
+            entry: dict[str, object] = {'status': 'read', 'bytes': len(text.encode('utf-8'))}
+            if proc_path == '/proc/kallsyms':
+                # A kernel that withholds symbol addresses answers with zeroes
+                # in every field, which would otherwise look like a successful
+                # capture.  Record it so the receipt says so itself.
+                lines = text.splitlines()
+                entry['lines'] = len(lines)
+                entry['zero_address_lines'] = sum(
+                    1 for line in lines if line.startswith('0' * 8 + ' ')
+                )
         except Exception as exc:
             proc_dumps[proc_path] = f'<read error: {exc}>'
+            entry = {'status': 'error', 'detail': str(exc)}
+        proc_reads[proc_path] = entry
 
     report = {
         'identity': {
@@ -257,6 +294,7 @@ def build_onboarding_bundle(
             'sha256': hashlib.sha256(libc_bytes).hexdigest() if libc_bytes is not None else None,
             'error': None if libc_bytes is not None else libc_error,
         },
+        'proc_reads': proc_reads,
         'existing_compat_result': compat_result,
     }
 
